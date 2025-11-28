@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌤️ Ultra Weather Pro — GPS + AQI + ग्राफ़</title>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+    body {
+        margin: 0;
+        font-family: 'Roboto', sans-serif;
+        background: linear-gradient(135deg, #4a7af2, #1b3fa0);
+        color: white;
+    }
+
+    .app-container {
+        max-width: 480px;
+        margin: auto;
+        padding: 20px;
+    }
+
+    h1 {
+        text-align: center;
+        font-size: 2.2em;
+        margin-bottom: 15px;
+        font-weight: 900;
+    }
+
+    .top-buttons {
+        display: flex;
+        justify-content: space-between;
+    }
+
+    button {
+        background: #ffc107;
+        border: none;
+        padding: 10px 16px;
+        font-weight: bold;
+        border-radius: 8px;
+        cursor: pointer;
+    }
+
+    .search-box {
+        margin-top: 15px;
+        display: flex;
+        gap: 10px;
+    }
+
+    input {
+        flex: 1;
+        padding: 12px;
+        border-radius: 8px;
+        border: none;
+    }
+
+    .data-card {
+        background: rgba(255,255,255,0.12);
+        padding: 18px;
+        border-radius: 15px;
+        margin-top: 18px;
+    }
+
+    .forecast-scroll {
+        display: flex;
+        gap: 14px;
+        overflow-x: auto;
+        padding: 10px 0;
+    }
+
+    .forecast-item {
+        background: rgba(255,255,255,0.15);
+        padding: 12px;
+        width: 110px;
+        border-radius: 12px;
+        text-align: center;
+    }
+
+    .aqi-box {
+        margin-top: 10px;
+    }
+</style>
+
+</head>
+<body>
+
+<div class="app-container">
+
+<h1>🌤️ Ultra Weather Pro</h1>
+
+<div class="top-buttons">
+    <button onclick="getLocation()">📍 Auto Location</button>
+    <button onclick="refresh()">🔄 Refresh</button>
+</div>
+
+<div class="search-box">
+    <input id="city-input" placeholder="शहर का नाम लिखें…" />
+    <button onclick="fetchWeather()">Search</button>
+</div>
+
+<div id="weather" class="data-card">
+    <p>⏳ लोड हो रहा है…</p>
+</div>
+
+<div id="aqi" class="data-card"></div>
+
+<div id="forecast" class="data-card">
+    <h3>📅 5-Day Forecast</h3>
+    <div id="forecast-items" class="forecast-scroll"></div>
+</div>
+
+<!-- Temperature Graph -->
+<canvas id="tempChart" style="margin-top:25px;"></canvas>
+
+</div>
+
+<script>
+const API_KEY = "73e4135e8c6d9d61d0780e3979989f8b";
+let tempChart;
+
+// Auto Load Location
+window.onload = () => { getLocation(); };
+
+// Refresh
+function refresh() { location.reload(); }
+
+// Auto Location Function
+function getLocation() {
+    if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition((pos) => {
+            fetchByCoords(pos.coords.latitude, pos.coords.longitude);
+        }, () => {
+            document.getElementById("weather").innerHTML = "<p>❌ GPS Blocked!</p>";
+        });
+    }
+}
+
+// Fetch via GPS Coordinates
+async function fetchByCoords(lat, lon) {
+    fetchWeatherData(`${lat}&lon=${lon}`, true);
+}
+
+// Fetch via City Name
+function fetchWeather() {
+    const c = document.getElementById("city-input").value.trim();
+    if (!c) return;
+    fetchWeatherData(`q=${c}`, false);
+}
+
+// Main Fetcher
+async function fetchWeatherData(query, isGPS) {
+    const wBox = document.getElementById("weather");
+    const fBox = document.getElementById("forecast-items");
+    const aqiBox = document.getElementById("aqi");
+
+    wBox.innerHTML = "<p>⏳ Loading...</p>";
+
+    try {
+        const [w, f] = await Promise.all([
+            fetch(`https://api.openweathermap.org/data/2.5/weather?${query}&appid=${API_KEY}&units=metric&lang=hi`)
+                .then(r => r.json()),
+            fetch(`https://api.openweathermap.org/data/2.5/forecast?${query}&appid=${API_KEY}&units=metric&lang=hi`)
+                .then(r => r.json())
+        ]);
+
+        displayWeather(w);
+        displayForecast(f);
+        fetchAQI(w.coord.lat, w.coord.lon);
+
+    } catch (e) {
+        wBox.innerHTML = `<p>❌ Error: ${e.message}</p>`;
+    }
+}
+
+// Weather Box
+function displayWeather(d) {
+    const icon = getIcon(d.weather[0].main);
+
+    document.getElementById("weather").innerHTML = `
+        <h2>${icon} ${d.name}, ${d.sys.country}</h2>
+        <p><strong>तापमान:</strong> ${d.main.temp}°C</p>
+        <p><strong>महसूस होता है:</strong> ${d.main.feels_like}°C</p>
+        <p><strong>आर्द्रता:</strong> ${d.main.humidity}%</p>
+        <p><strong>हवा:</strong> ${d.wind.speed} m/s</p>
+    `;
+}
+
+// AQI Fetch
+async function fetchAQI(lat, lon) {
+    const res = await fetch(`https://api.openweathermap.org/data/2.5/air_pollution?lat=${lat}&lon=${lon}&appid=${API_KEY}`);
+    const data = await res.json();
+
+    const aqiText = ["अच्छा 😊","सही 😐","मध्यम 😶","खराब 😷","बहुत खराब ☠️"];
+    const aqiVal = data.list[0].main.aqi;
+
+    const c = data.list[0].components;
+
+    document.getElementById("aqi").innerHTML = `
+        <h3>🌫️ AQI: ${aqiVal} — ${aqiText[aqiVal-1]}</h3>
+        <div class="aqi-box">
+            <p>PM2.5: ${c.pm2_5}</p>
+            <p>PM10: ${c.pm10}</p>
+            <p>NO₂: ${c.no2}</p>
+            <p>SO₂: ${c.so2}</p>
+            <p>CO: ${c.co}</p>
+            <p>O₃: ${c.o3}</p>
+        </div>
+    `;
+}
+
+// Forecast + Graph
+function displayForecast(data) {
+    const box = document.getElementById("forecast-items");
+    box.innerHTML = "";
+
+    let labels = [], minT = [], maxT = [];
+    const daily = {};
+
+    data.list.forEach(i => {
+        const d = i.dt_txt.split(" ")[0];
+        if (!daily[d]) daily[d] = [];
+        daily[d].push(i);
+    });
+
+    const days = Object.keys(daily).slice(1, 6);
+
+    days.forEach(date => {
+        const info = daily[date];
+        const min = Math.min(...info.map(i => i.main.temp_min));
+        const max = Math.max(...info.map(i => i.main.temp_max));
+        const desc = info[2].weather[0].description;
+        const icon = getIcon(info[2].weather[0].main);
+
+        const dayName = new Date(date).toLocaleDateString('hi-IN', {
+            weekday: "short", day: "numeric", month: "numeric"
+        });
+
+        box.innerHTML += `
+            <div class="forecast-item">
+                <strong>${dayName}</strong>
+                <div style="font-size:2em">${icon}</div>
+                <p>${min}°C / ${max}°C</p>
+                <small>${desc}</small>
+            </div>
+        `;
+
+        labels.push(dayName);
+        minT.push(min);
+        maxT.push(max);
+    });
+
+    drawGraph(labels, minT, maxT);
+}
+
+// Graph Line
+function drawGraph(labels, minT, maxT) {
+    const ctx = document.getElementById("tempChart").getContext("2d");
+
+    if (tempChart) tempChart.destroy();
+
+    tempChart = new Chart(ctx, {
+        type: "line",
+        data: {
+            labels: labels,
+            datasets: [
+                { label: "Min Temp", data: minT, borderColor: "#00eaff", tension: 0.4 },
+                { label: "Max Temp", data: maxT, borderColor: "#ffcc00", tension: 0.4 }
+            ]
+        },
+        options: {
+            plugins: { legend: { labels: { color: "white" }}},
+            scales: { x: { ticks: { color: "white" }}, y: { ticks: { color: "white" }}}
+        }
+    });
+}
+
+// Weather Icons
+function getIcon(t) {
+    t = t.toLowerCase();
+    if (t === "clear") return "☀️";
+    if (t === "clouds") return "☁️";
+    if (t === "rain") return "🌧️";
+    if (t === "thunderstorm") return "⛈️";
+    if (t === "snow") return "❄️";
+    return "🌫️";
+}
+</script>
+
+</body>
+</html>
